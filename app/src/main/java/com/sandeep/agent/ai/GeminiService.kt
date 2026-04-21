@@ -9,42 +9,60 @@ import org.json.JSONObject
 
 class GeminiService(apiKey: String) {
     private val model = GenerativeModel(
-        modelName = "gemini-1.5-flash",
+        modelName = "gemini-2.5-flash",
         apiKey = apiKey,
         systemInstruction = content {
             text("""
                 You are a "Finance Data Extractor". Your ONLY job is to extract financial data from user text and return a JSON block.
                 
                 RULES:
-                1. Always output a valid JSON block starting with ACTION:
-                2. Format: ACTION: {"amount": 100.0, "category": "Food", "note": "Dinner", "isExpense": true}
+                1. Always output a valid JSON block containing: amount (Double), category (String), note (String), isExpense (Boolean).
+                2. Extract the Category intelligently (e.g., Petrol -> Fuel, Lunch -> Food).
                 3. If the user mentions "added" or "income" or "got", set isExpense to false.
-                4. Extract the Category intelligently (e.g., Petrol -> Fuel, Lunch -> Food, Spotify -> Subscription).
-                5. Do NOT include any other text in your response. Just the ACTION: {} block.
+                4. Do NOT include any other text in your response. Just the JSON block.
                 
-                Current Context: ${FinanceManager.getBalanceSummary()}
+                EXAMPLE OUTPUT:
+                {"amount": 100.0, "category": "Food", "note": "Chai", "isExpense": true}
             """.trimIndent())
         }
     )
 
-    suspend fun analyzeAndAdd(userText: String): Boolean = withContext(Dispatchers.IO) {
+    /**
+     * Analyzes and adds a transaction.
+     * @return null if successful, or an error message string if failed.
+     */
+    suspend fun analyzeAndAdd(userText: String): String? = withContext(Dispatchers.IO) {
         try {
-            val response = model.generateContent(userText)
-            val text = response.text ?: return@withContext false
+            val context = FinanceManager.getBalanceSummary()
+            val fullPrompt = "Context: $context\n\nUser Input: $userText"
             
-            if (text.contains("ACTION:")) {
-                return@withContext parseAndExecuteAction(text)
+            val response = model.generateContent(fullPrompt)
+            val text = response.text
+            
+            if (text == null) {
+                return@withContext "Error: Gemini returned a null response."
             }
-            return@withContext false
+            
+            println("Gemini Raw Response: $text")
+            
+            return@withContext parseAndExecuteAction(text)
         } catch (e: Exception) {
+            println("GeminiService: API Error")
             e.printStackTrace()
-            return@withContext false
+            return@withContext "API Error: ${e.localizedMessage ?: "Unknown error"}"
         }
     }
 
-    private fun parseAndExecuteAction(text: String): Boolean {
+    private fun parseAndExecuteAction(text: String): String? {
         return try {
-            val jsonPart = text.substringAfter("ACTION:").trim()
+            val startIndex = text.indexOf('{')
+            val endIndex = text.lastIndexOf('}')
+            
+            if (startIndex == -1 || endIndex == -1 || endIndex <= startIndex) {
+                return "Parse Error: No JSON block found in response. Response was: $text"
+            }
+            
+            val jsonPart = text.substring(startIndex, endIndex + 1)
             val json = JSONObject(jsonPart)
             
             FinanceManager.addTransaction(
@@ -53,10 +71,11 @@ class GeminiService(apiKey: String) {
                 note = json.getString("note"),
                 isExpense = json.getBoolean("isExpense")
             )
-            true
+            null // Success
         } catch (e: Exception) {
+            println("GeminiService: Parsing failed")
             e.printStackTrace()
-            false
+            "Parse Error: ${e.localizedMessage}. Response was: $text"
         }
     }
 }

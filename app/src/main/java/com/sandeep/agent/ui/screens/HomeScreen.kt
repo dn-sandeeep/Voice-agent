@@ -31,8 +31,10 @@ fun HomeScreen(
 ) {
     val financeState by FinanceManager.state.collectAsState()
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     var inputText by remember { mutableStateOf("") }
     var isListening by remember { mutableStateOf(false) }
+    var isProcessing by remember { mutableStateOf(false) }
 
     // Update voice manager callbacks
     LaunchedEffect(Unit) {
@@ -41,6 +43,7 @@ fun HomeScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             SmartInputBar(
                 text = inputText,
@@ -56,13 +59,23 @@ fun HomeScreen(
                 },
                 onAddClick = {
                     scope.launch {
+                        isProcessing = true
                         val textToProcess = inputText
-                        inputText = "" // Clear early
-                        geminiService.analyzeAndAdd(textToProcess)
+                        val errorMessage = geminiService.analyzeAndAdd(textToProcess)
+                        
+                        if (errorMessage == null) {
+                            inputText = "" // Only clear on success
+                            snackbarHostState.showSnackbar("Transaction added!")
+                        } else {
+                            // Show the specific error message for debugging
+                            snackbarHostState.showSnackbar(errorMessage)
+                        }
+                        isProcessing = false
                         isListening = false
                     }
                 },
-                isListening = isListening
+                isListening = isListening,
+                isProcessing = isProcessing
             )
         }
     ) { innerPadding ->
@@ -180,7 +193,8 @@ fun SmartInputBar(
     onTextChange: (String) -> Unit,
     onMicClick: () -> Unit,
     onAddClick: () -> Unit,
-    isListening: Boolean
+    isListening: Boolean,
+    isProcessing: Boolean
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -218,12 +232,20 @@ fun SmartInputBar(
             
             if (text.isNotBlank()) {
                 FloatingActionButton(
-                    onClick = onAddClick,
+                    onClick = { if (!isProcessing) onAddClick() },
                     modifier = Modifier.size(48.dp),
                     containerColor = Color(0xFF2D3436),
                     contentColor = Color.White
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add")
+                    if (isProcessing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(Icons.Default.Add, contentDescription = "Add")
+                    }
                 }
             }
         }

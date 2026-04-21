@@ -59,6 +59,10 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.google.generativeai)
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.json)
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
